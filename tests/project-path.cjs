@@ -6,7 +6,7 @@ const { chromium } = require("playwright");
 const base =
   process.env.PROJECT_URL || "http://127.0.0.1:8011/hayanex-official-site/";
 const files = fs
-  .readdirSync(path.resolve(__dirname, ".."))
+  .readdirSync(process.env.REVIEW_DIR || path.resolve(__dirname, ".."))
   .filter((f) => f.endsWith(".html"));
 (async () => {
   const browser = await chromium.launch({
