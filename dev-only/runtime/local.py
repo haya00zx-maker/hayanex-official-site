@@ -51,7 +51,9 @@ def prepare():
   else:raise RuntimeError('Local DB did not become ready')
  docker(['exec','-u','0',DB,'chmod','755','/run/mysqld'],stdout=subprocess.DEVNULL)
  gateway=secrets.token_hex(32)
- peer=json.loads(docker(['inspect',DB],capture_output=True,text=True).stdout)[0]['NetworkSettings']['Gateway']
+ network=json.loads(docker(['inspect',DB],capture_output=True,text=True).stdout)[0]['NetworkSettings']
+ peer=network.get('Networks',{}).get('bridge',{}).get('Gateway') or network.get('Gateway')
+ if not peer:raise RuntimeError('Disposable bridge gateway unavailable')
  app=envfile('php.env')|{'HAYANEX_DEV_DSN':'mysql:host=localhost;dbname=hayanex_http_test;charset=utf8mb4','HAYANEX_DEV_GATEWAY_PEER':peer,'HAYANEX_DEV_GATEWAY_KEY':gateway,'HAYANEX_DEV_ORIGIN':'https://127.0.0.1:24443','HAYANEX_DEV_SESSION_DIR':'/runtime/sessions','HAYANEX_DEV_HMAC_KEY':base64.b64encode(secrets.token_bytes(32)).decode(),'HAYANEX_DEV_MFA_KEY':base64.b64encode(secrets.token_bytes(32)).decode()}
  write('app.env',''.join(f'{k}={v}\n' for k,v in app.items()));write('gateway.json',json.dumps({'key':gateway}))
  (RUN/'sessions').mkdir(mode=0o700,exist_ok=True)
