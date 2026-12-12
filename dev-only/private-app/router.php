@@ -23,8 +23,22 @@ try {
         if($method==='GET')contactForm();
         if(!InquiryRequestGuard::verifyToken(submitted('request_token'),$_SESSION['request_token']??''))deny(403);
         $fields=['inquiry_type','client_type','person_name','organization_name','email','phone','service','message','budget','desired_deadline'];
-        $data=InquiryValidator::normalize(array_intersect_key($_POST,array_flip($fields)));
-        if(!str_ends_with($data['email'],'@example.invalid')||submitted('consent')!=='yes')deny(400);
+        $input = array_intersect_key($_POST, array_flip($fields));
+        try {
+            $data = InquiryValidator::normalize($input);
+        } catch (InvalidArgumentException $e) {
+            http_response_code(400);
+            $hint = match ($e->getMessage()) {
+                'Invalid email' => '返信先のメール形式を確認してください。',
+                'Organization required' => '法人・団体の場合は会社・団体名を入力してください。',
+                default => '必須項目、文字数、入力形式を確認してください。',
+            };
+            contactForm($hint, array_filter($input, 'is_string'));
+        }
+        if (!str_ends_with($data['email'], '@example.invalid') || ($_POST['consent'] ?? null) !== 'yes') {
+            http_response_code(400);
+            contactForm('返信先は @example.invalid に限定しています。架空データであることを確認し、チェックを入れてください。', $data);
+        }
         $db=devDb();$key=devSecret('HAYANEX_DEV_HMAC_KEY');
         if(!(new InquiryRateLimiter($db))->allow($_SERVER['REMOTE_ADDR'],$key))deny(429);
         $receipt=(new InquiryRepository($db))->register($data,InquiryRequestGuard::deriveRequestKey(submitted('request_token'),$key),true);
@@ -60,19 +74,32 @@ try {
         $rawPage=$_GET['page']??'1';
         if(!is_string($rawPage)||!ctype_digit($rawPage)||(int)$rawPage<1||(int)$rawPage>100000)deny(400);
         $pageNumber=(int)$rawPage;$offset=($pageNumber-1)*25;
-        $rows=(new StaffInquiryList($db))->listFor($s['role'],$s['staff_id'],25,$offset);
         $counts=array_fill_keys(['new','reviewing','in_progress','completed','on_hold'],0);
+        $filter = $_GET['status'] ?? null;
+        if ($filter !== null && (!is_string($filter) || !isset($counts[$filter]))) deny(400);
+        $rows=(new StaffInquiryList($db))->listFor($s['role'],$s['staff_id'],25,$offset,$filter);
         // Aggregate within the same role/assignment scope, never a global customer count for staff.
         $sql='SELECT i.status,COUNT(*) AS n FROM inquiries i LEFT JOIN inquiry_assignments a ON a.inquiry_id=i.id'.($s['role']==='staff'?' WHERE a.staff_id=?':'').' GROUP BY i.status';
         $q=$db->prepare($sql);$q->execute($s['role']==='staff'?[$s['staff_id']]:[]);foreach($q->fetchAll() as $r)$counts[$r['status']]=(int)$r['n'];
         $cards='<section class="cards" aria-label="閲覧できる案件の件数">';foreach($counts as $status=>$n)$cards.='<div class="card"><div class="label">'.esc(statusLabel($status)).'</div><div class="value">'.$n.'</div></div>';$cards.='</section>';
-        $table='<section class="panel"><h2>受付一覧</h2><p>一般スタッフは割当済みの案件のみです。1ページ25件を表示しています。</p><div class="tablewrap"><table><thead><tr><th scope="col">受付番号</th><th scope="col">区分</th><th scope="col">担当</th><th scope="col">状況</th></tr></thead><tbody>';
+        $total = $filter === null ? array_sum($counts) : $counts[$filter];
+        $suffix = $filter === null ? '' : '&amp;status='.$filter;
+        $cards .= '<nav class="controls" aria-label="状況で絞り込み">';
+        foreach (array_keys([''=>0] + $counts) as $key) {
+            $label = $key === '' ? 'すべて' : statusLabel($key);
+            $url = $key === '' ? '/staff' : '/staff?status='.$key;
+            $current = $key === ($filter ?? '') ? ' aria-current="page"' : '';
+            $cards .= '<a href="'.$url.'"'.$current.'>'.esc($label).'</a> ';
+        }
+        $cards .= '</nav>';
+        $heading = $filter === null ? 'すべて' : statusLabel($filter);
+        $table='<section class="panel"><h2>受付一覧</h2><p>'.esc($heading).'（'.$total.'件）</p><p>一般スタッフは割当済みの案件のみです。1ページ25件を表示しています。</p><div class="tablewrap"><table><thead><tr><th scope="col">受付番号</th><th scope="col">区分</th><th scope="col">担当</th><th scope="col">状況</th></tr></thead><tbody>';
         foreach($rows as $r)$table.='<tr><td><a href="/staff/inquiries/'.(int)$r['id'].'">'.esc($r['receipt_no']).'</a></td><td>'.esc(['estimate'=>'見積もり','consult'=>'相談','other'=>'その他'][$r['inquiry_type']]??'不明').'</td><td>'.($r['assigned_staff_id']===null?'未割当':'担当ID '.(int)$r['assigned_staff_id']).'</td><td>'.esc(statusLabel($r['status'])).'</td></tr>';
         if(!$rows)$table.='<tr><td colspan="4">閲覧できる案件はありません。</td></tr>';
         $table.='</tbody></table></div></section>';
         $pagination='<nav class="controls" aria-label="受付一覧のページ"><p>ページ '.$pageNumber.'</p>';
-        if($pageNumber>1)$pagination.='<a href="/staff?page='.($pageNumber-1).'">前のページ</a>';
-        if($offset+25<array_sum($counts))$pagination.='<a href="/staff?page='.($pageNumber+1).'">次のページ</a>';
+        if($pageNumber>1)$pagination.='<a href="/staff?page='.($pageNumber-1).$suffix.'">前のページ</a>';
+        if($offset+25<$total)$pagination.='<a href="/staff?page='.($pageNumber+1).$suffix.'">次のページ</a>';
         page('お問い合わせ受付管理',$navigation.$cards.$table.$pagination.'</nav>');
     }
     if(preg_match('~^/staff/inquiries/([1-9][0-9]{0,9})$~D',(string)$path,$m)) {

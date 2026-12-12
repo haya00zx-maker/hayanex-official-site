@@ -288,3 +288,10 @@ pre {
 body {
   overflow-wrap: anywhere;
 }
+.controls a[aria-current="page"] {
+  background: #172c48;
+  color: white;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.4rem;
+  font-weight: 700;
+}

@@ -302,6 +302,19 @@ async function login(client, name) {
     message: "<img src=x onerror=alert(1)>架空の相談",
     consent: "yes",
   };
+  const correction = await customer.req("/contact", "POST", {
+    ...payload, client_type: "corporate", organization_name: "",
+    message: "</textarea><b>test</b>", person_name: '" autofocus="',
+  });
+  check(
+    correction.code === 400 &&
+      correction.body.includes("会社・団体名を入力してください") &&
+      correction.body.includes('value="corporate" selected') &&
+      correction.body.includes("&lt;/textarea&gt;&lt;b&gt;test&lt;/b&gt;") &&
+      correction.body.includes("&quot; autofocus=&quot;") &&
+      !correction.body.includes("</textarea><b>"),
+    "入力エラー時に選択内容を保持し、本文と属性値をエスケープ",
+  );
   const countBefore = control({ op: "counts" });
   check(
     (await customer.req("/contact", "POST", { ...payload, email: "not-valid" }))
@@ -403,6 +416,19 @@ async function login(client, name) {
     r.code === 303 && control({ op: "inquiries" })[0].status === "in_progress",
     "担当staffの状況更新を保存",
   );
+  for (const query of ["status=invalid", "status[]=new"]) {
+    check((await owner.req("/staff?" + query)).code === 400, "不正な状況指定を拒否 " + query);
+  }
+  for (const [client, status, visible] of [
+    [staff, "in_progress", true],
+    [staff, "new", false],
+    [other, "in_progress", false],
+    [owner, "in_progress", true],
+  ]) {
+    const result = await client.req("/staff?status=" + status);
+    check(result.code === 200 && result.body.includes(receipt) === visible,
+      "状況別一覧で担当範囲を維持 " + status);
+  }
   const statusCount = control({ op: "counts" }).inquiry_audit_events;
   staffDetail = await staff.token("/staff/inquiries/" + inquiry.id);
   await staff.req("/staff/status", "POST", {
