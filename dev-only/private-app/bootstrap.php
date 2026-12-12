@@ -22,13 +22,12 @@ header('Referrer-Policy: strict-origin-when-cross-origin');header('X-Frame-Optio
 header("Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'");
 header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
 header('Content-Type: text/html; charset=UTF-8');
+require_once $base.'DatabaseConnection.php';
 function devDb(): PDO {
-    $db=new PDO((string)getenv('HAYANEX_DEV_DSN'),(string)getenv('HAYANEX_TEST_DB_USER'),(string)getenv('HAYANEX_TEST_DB_PASS'),[
-        PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_EMULATE_PREPARES=>false,PDO::ATTR_TIMEOUT=>3,
-    ]);
-    $db->exec("SET time_zone='+09:00'");
-    if($db->query('SELECT DATABASE()')->fetchColumn()!=='hayanex_http_test')throw new RuntimeException('DB mismatch');
-    return $db;
+    return DatabaseConnection::open([
+        'schema'=>'hayanex_http_test', 'user'=>getenv('HAYANEX_TEST_DB_USER'),
+        'socket'=>'/runtime/mysql/mysql.sock',
+    ], (string)getenv('HAYANEX_TEST_DB_PASS'));
 }
 function devSecret(string $name): string {
     $value=base64_decode((string)getenv($name),true);

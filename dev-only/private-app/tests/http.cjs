@@ -297,6 +297,7 @@ async function login(client, name) {
     inquiry_type: "estimate",
     client_type: "person",
     person_name: "架空の利用者",
+    budget: "架空の予算案", desired_deadline: "架空の期日",
     email: "synthetic@example.invalid",
     service: "web",
     message: "<img src=x onerror=alert(1)>架空の相談",
@@ -429,8 +430,13 @@ async function login(client, name) {
     check(result.code === 200 && result.body.includes(receipt) === visible,
       "状況別一覧で担当範囲を維持 " + status);
   }
-  const statusCount = control({ op: "counts" }).inquiry_audit_events;
   staffDetail = await staff.token("/staff/inquiries/" + inquiry.id);
+  const statusCount = control({ op: "counts" }).inquiry_audit_events;
+  check(staffDetail.r.body.includes(payload.budget) && staffDetail.r.body.includes(payload.desired_deadline),
+    "担当者に予算と納期を表示");
+  const history = (await owner.req("/staff/audit")).body;
+  check(history.includes("詳細閲覧") && history.includes("職員ID " + fixture["staff-a"].id) &&
+    !history.includes(payload.email) && !history.includes(payload.budget), "閲覧者を記録し監査に個人情報を含めない");
   await staff.req("/staff/status", "POST", {
     csrf: staffDetail.csrf,
     inquiry_id: inquiry.id,

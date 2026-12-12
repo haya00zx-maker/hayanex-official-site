@@ -11,7 +11,7 @@ CREATE TABLE dev_notification_deliveries (
  simulated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
  FOREIGN KEY (outbox_id) REFERENCES notification_outbox(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-ALTER TABLE inquiry_audit_events MODIFY event_type ENUM('status_change','assignment_change') NOT NULL;
+ALTER TABLE inquiry_audit_events MODIFY event_type ENUM('status_change','assignment_change','detail_view') NOT NULL;
 CREATE TABLE dev_staff_audit (
  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
  actor_id BIGINT UNSIGNED NOT NULL,

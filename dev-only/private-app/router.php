@@ -105,7 +105,25 @@ try {
     if(preg_match('~^/staff/inquiries/([1-9][0-9]{0,9})$~D',(string)$path,$m)) {
         $q=$db->prepare('SELECT i.*,a.staff_id AS assigned_staff_id FROM inquiries i LEFT JOIN inquiry_assignments a ON a.inquiry_id=i.id WHERE i.id=?'.($s['role']==='staff'?' AND a.staff_id=?':''));$q->execute($s['role']==='staff'?[(int)$m[1],$s['staff_id']]:[(int)$m[1]]);$r=$q->fetch();if(!$r)deny(404);
         permitted($db,$s,'inquiry_view',$r['assigned_staff_id']===null?null:(int)$r['assigned_staff_id']);
-        $html=$navigation.'<section class="panel"><h2>'.esc($r['receipt_no']).'</h2><dl>';foreach(['person_name'=>'架空氏名','email'=>'架空返信先','message'=>'架空相談内容','received_at'=>'受付日時（日本時間）'] as $key=>$label)$html.='<dt>'.esc($label).'</dt><dd><pre>'.esc($r[$key]).'</pre></dd>';$html.='</dl>';
+        // Record access before emitting any personal data. Audit failure blocks display.
+        $db->prepare("INSERT INTO inquiry_audit_events
+            (inquiry_id,actor_staff_id,event_type,old_value,new_value) VALUES (?,?,'detail_view','','')")
+            ->execute([$r['id'],$s['staff_id']]);
+        $fields = [
+            'received_at'=>'受付日時（日本時間）','inquiry_type'=>'区分','client_type'=>'お客様区分',
+            'service'=>'サービス','person_name'=>'架空氏名','organization_name'=>'会社・団体名',
+            'email'=>'架空返信先','phone'=>'架空電話番号','message'=>'架空相談内容',
+            'budget'=>'予算','desired_deadline'=>'納期','consent_at'=>'検証用同意日時',
+        ];
+        $labels = ['estimate'=>'見積もり','consult'=>'相談','other'=>'その他','person'=>'個人',
+            'corporate'=>'法人','group'=>'団体','web'=>'Webサイト','app'=>'システム','support'=>'事務代行'];
+        $html=$navigation.'<section class="panel"><h2>'.esc($r['receipt_no']).'</h2><dl>';
+        foreach ($fields as $key=>$label) {
+            $value = $r[$key] ?? '';
+            if (in_array($key,['inquiry_type','client_type','service'],true)) $value=$labels[$value]??'不明';
+            $html.='<dt>'.esc($label).'</dt><dd><pre>'.esc($value === '' ? '未入力' : $value).'</pre></dd>';
+        }
+        $html.='</dl>';
         $html.='<form method="post" action="/staff/status">'.hiddenCsrf().'<input type="hidden" name="inquiry_id" value="'.(int)$r['id'].'"><label for="status">状況</label><select id="status" name="status">';
         foreach(['new','reviewing','in_progress','completed','on_hold'] as $status)$html.='<option value="'.$status.'"'.($status===$r['status']?' selected':'').'>'.esc(statusLabel($status)).'</option>';
         $html.='</select><button type="submit">状況を更新する</button></form>';
@@ -136,7 +154,14 @@ try {
     }
     if($path==='/staff/audit') {
         permitted($db,$s,'audit_view');$html=$navigation.'<section class="panel"><h2>案件監査（最新100件）</h2><ul>';
-        foreach($db->query('SELECT inquiry_id,event_type,old_value,new_value FROM inquiry_audit_events ORDER BY id DESC LIMIT 100')->fetchAll() as $r)$html.='<li>案件 '.(int)$r['inquiry_id'].'：'.esc(['status_change'=>'状況変更','assignment_change'=>'担当変更'][$r['event_type']]??'操作').' '.esc($r['old_value']).' → '.esc($r['new_value']).'</li>';
+        $events = ['status_change'=>'状況変更','assignment_change'=>'担当変更','detail_view'=>'詳細閲覧'];
+        foreach ($db->query('SELECT inquiry_id,actor_staff_id,occurred_at,event_type,old_value,new_value
+            FROM inquiry_audit_events ORDER BY id DESC LIMIT 100') as $r) {
+            $html.='<li>'.esc($r['occurred_at']).' 職員ID '.(int)$r['actor_staff_id'].' 案件 '.(int)$r['inquiry_id']
+                .'：'.esc($events[$r['event_type']]??'操作');
+            if ($r['event_type'] !== 'detail_view') $html.=' '.esc($r['old_value']).' → '.esc($r['new_value']);
+            $html.='</li>';
+        }
         $html.='</ul><h2>開発通知の記録（外部未送信）</h2><ul>';
         foreach($db->query('SELECT status,COUNT(*) AS n FROM notification_outbox GROUP BY status')->fetchAll() as $r)$html.='<li>'.esc(['pending'=>'未処理','processing'=>'処理中','sent'=>'送信済みの記録','failed'=>'失敗','simulated'=>'開発記録済み・外部未送信'][$r['status']]??'不明').'：'.(int)$r['n'].'</li>';
         $html.='</ul><h2>スタッフ変更の監査（最新100件）</h2><ul>';
