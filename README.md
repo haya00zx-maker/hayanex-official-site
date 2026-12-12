@@ -1,5 +1,7 @@
 # ハヤネクエンタープライズパートナーズ公式サイト
 
+[本番候補・復旧手順](docs/XSERVER-CANDIDATE-2026-12-12.md) ／ [代表審査票](docs/REPRESENTATIVE-DECISIONS-2026-12-12.md)
+
 [最新の技術審査・公開手順](docs/RELEASE-REVIEW-2026-12-12.md) ／ [試験結果](docs/TEST-RESULTS.md)
 
 HAYANEX ENTERPRISE PARTNERS の静的サイトです。HTML・CSS・JavaScriptのみで構成し、アプリの依存パッケージ、ビルド、API、データベースは使用しません。
