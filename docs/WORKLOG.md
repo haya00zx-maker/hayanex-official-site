@@ -80,3 +80,7 @@
 - `docs/WORKLOG.md`
 - `docs/inquiry-development-checklist.md`
 - `tests/verify.cjs`
+
+## 2026年12月12日　クラウド開発
+
+開発基点 2de3de8。隔離Docker互換修正、架空受付の入力修正時の値保持、担当範囲内の状況別一覧、8ページ審査用出力を追加。[再試験記録](TEST-RESULTS.md)・[審査範囲](REVIEW.md)を更新。公開フォームは非送信を維持。本番接続、通知事業者、職員MFA登録・復旧、正式文面、公開の判断が残る。main・本番・実メールは未操作。
