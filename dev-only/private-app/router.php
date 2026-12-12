@@ -57,6 +57,7 @@ try {
         if(!$result['ok']){http_response_code(401);loginForm('ログイン情報を確認してください。');}
         $pending=StaffLoginFlow::afterPassword($result['identity'],time());
         if(!$pending)deny(401);
+        $pending['version'] = account($db, $pending['staff_id'])['version'] ?? null;
         $pending['password_stamp']=$result['identity']['password_stamp'];
         if(!$pending['mfa_required'])finishLogin($pending,false);
         if(!session_regenerate_id(true))throw new RuntimeException('Rotation failed');
@@ -201,7 +202,7 @@ try {
             $old=account($db,$id,true);if(!$old)deny(404);
             // Promotion cannot create an account with mandatory MFA but no enrolled key.
             if(StaffAuth::requiresMfa($role)){$q=$db->prepare('SELECT staff_id FROM inquiry_staff_mfa WHERE staff_id=?');$q->execute([$id]);if(!$q->fetch())deny(409);}
-            $db->prepare('UPDATE inquiry_staff SET staff_role=?,is_active=?,disabled_at=IF(?=0,NOW(6),NULL) WHERE id=?')->execute([$role,(int)$active,(int)$active,$id]);
+            $db->prepare('UPDATE inquiry_staff SET auth_version=auth_version+1,staff_role=?,is_active=?,disabled_at=IF(?=0,NOW(6),NULL) WHERE id=?')->execute([$role,(int)$active,(int)$active,$id]);
             $db->prepare('INSERT INTO dev_staff_audit (actor_id,target_id,old_role,new_role,new_active) VALUES (?,?,?,?,?)')->execute([$s['staff_id'],$id,$old['role'],$role,(int)$active]);$db->commit();
         }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
         header('Location: /staff/accounts',true,303);exit;

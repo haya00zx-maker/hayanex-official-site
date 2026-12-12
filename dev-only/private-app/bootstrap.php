@@ -50,12 +50,12 @@ function postGuard(int $max=8192): void {
         || !preg_match('~^application/x-www-form-urlencoded(?:\s*;\s*charset=(?:utf-8|UTF-8))?$~D',trim($_SERVER['CONTENT_TYPE']??'')))deny(403);
 }
 function account(PDO $db,int $id,bool $lock=false): ?array {
-    $q=$db->prepare('SELECT s.id,s.staff_role,s.is_active,s.password_hash,m.encrypted_totp_secret FROM inquiry_staff s LEFT JOIN inquiry_staff_mfa m ON m.staff_id=s.id WHERE s.id=?'.($lock?' FOR UPDATE':''));$q->execute([$id]);$r=$q->fetch();
-    return $r?['id'=>(int)$r['id'],'role'=>$r['staff_role'],'active'=>(int)$r['is_active']===1,'password_stamp'=>hash('sha256',$r['password_hash']),'account_stamp'=>hash('sha256',$r['password_hash'].'|'.($r['encrypted_totp_secret']??''))]:null;
+    $q=$db->prepare('SELECT s.id,s.auth_version,s.staff_role,s.is_active,s.password_hash,m.encrypted_totp_secret FROM inquiry_staff s LEFT JOIN inquiry_staff_mfa m ON m.staff_id=s.id WHERE s.id=?'.($lock?' FOR UPDATE':''));$q->execute([$id]);$r=$q->fetch();
+    return $r?['version'=>(int)$r['auth_version'],'id'=>(int)$r['id'],'role'=>$r['staff_role'],'active'=>(int)$r['is_active']===1,'password_stamp'=>hash('sha256',$r['password_hash']),'account_stamp'=>hash('sha256',$r['password_hash'].'|'.($r['encrypted_totp_secret']??''))]:null;
 }
 function identity(PDO $db): array {
     $s=StaffSessionStorage::current(time());$a=$s?account($db,$s['staff_id']):null;
-    if(!StaffRequestGate::permitted($s,$a,'inquiry_view',time(),$s['staff_id']??null) || !isset($_SESSION['account_stamp']) || !hash_equals($_SESSION['account_stamp'],$a['account_stamp']??'')) {
+    if(($_SESSION['auth_version']??null)!==($a['version']??0) || !StaffRequestGate::permitted($s,$a,'inquiry_view',time(),$s['staff_id']??null) || !isset($_SESSION['account_stamp']) || !hash_equals($_SESSION['account_stamp'],$a['account_stamp']??'')) {
         if($s)StaffSessionStorage::logout();deny(401);
     }
     StaffSessionStorage::authorize(time(),$a['active'],$a['role'],'inquiry_view',$s['staff_id']);return $s;
@@ -65,9 +65,10 @@ function permitted(PDO $db,array $s,string $action,?int $assigned=null): void {
 }
 function finishLogin(array $pending,bool $mfa): never {
     $db=devDb();$a=account($db,$pending['staff_id']);
+    if (($pending['version']??null) !== ($a['version']??0)) deny(401);
     if(!isset($pending['password_stamp'])||!hash_equals($pending['password_stamp'],$a['password_stamp']??''))deny(401);
     if($mfa && (!isset($pending['mfa_stamp'])||!hash_equals($pending['mfa_stamp'],$a['account_stamp']??'')))deny(401);
     StaffLoginFlow::complete($pending,time(),$a['active']??false,$a['role']??'', $mfa);
-    StaffSessionStorage::login($pending['staff_id'],$a['role'],$a['active'],true,$mfa,time());$_SESSION['account_stamp']=$a['account_stamp'];csrf();
+    StaffSessionStorage::login($pending['staff_id'],$a['role'],$a['active'],true,$mfa,time());$_SESSION['account_stamp']=$a['account_stamp'];$_SESSION['auth_version']=$a['version'];csrf();
     header('Location: /staff',true,303);exit;
 }

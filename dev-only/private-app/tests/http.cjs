@@ -266,6 +266,7 @@ async function login(client, name) {
   const admin = await login(new Client(), "admin");
   const staff = await login(new Client(), "staff-a");
   const other = await login(new Client(), "staff-b");
+  const dormant = await login(new Client(), "staff-b");
   check(
     (await admin.req("/staff/accounts")).code === 403,
     "adminによるスタッフ管理を拒否",
@@ -598,6 +599,13 @@ async function login(client, name) {
     (await other.req("/staff")).code === 401,
     "無効化済みアカウントの既存セッションを失効",
   );
+  const reenabled = await owner.req("/staff/account", "POST", {
+    csrf: ownAccounts.csrf, staff_id: fixture["staff-b"].id, role: "staff", active: "1",
+  });
+  check(reenabled.code === 303 && (await dormant.req("/staff")).code === 401,
+    "無効期間中にアクセスしなかったセッションも再有効化後に失効");
+  const fresh = await login(new Client(), "staff-b");
+  check((await fresh.req("/staff")).code === 200, "再有効化後は新規ログイン可能");
   check(
     (
       await owner.req("/staff/account", "POST", {
