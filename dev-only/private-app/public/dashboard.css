@@ -295,3 +295,6 @@ body {
   border-radius: 0.4rem;
   font-weight: 700;
 }
+#issued-password, #setup-key {
+  overflow-wrap: anywhere;
+}

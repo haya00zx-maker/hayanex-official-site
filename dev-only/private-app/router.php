@@ -12,7 +12,7 @@ try {
     ini_set('session.save_path',(string)getenv('HAYANEX_DEV_SESSION_DIR'));
     StaffSessionStorage::start(true);
     if($path==='/'&&$method==='GET'){header('Location: /contact',true,303);exit;}
-    $routes=['/contact'=>['GET','POST'],'/contact/new'=>['POST'],'/staff/login'=>['GET','POST'],'/staff/mfa'=>['GET','POST'],'/staff'=>['GET'],'/staff/logout'=>['POST'],'/staff/status'=>['POST'],'/staff/assign'=>['POST'],'/staff/audit'=>['GET'],'/staff/accounts'=>['GET'],'/staff/account'=>['POST'],'/staff/notifications'=>['POST']];
+    $routes=['/contact'=>['GET','POST'],'/contact/new'=>['POST'],'/staff/login'=>['GET','POST'],'/staff/mfa'=>['GET','POST'],'/staff'=>['GET'],'/staff/logout'=>['POST'],'/staff/status'=>['POST'],'/staff/assign'=>['POST'],'/staff/audit'=>['GET'],'/staff/accounts'=>['GET'],'/staff/credentials'=>['POST'],'/staff/account'=>['POST'],'/staff/notifications'=>['POST']];
     if(preg_match('~^/staff/inquiries/[1-9][0-9]{0,9}$~D',(string)$path))$routes[$path]=['GET'];
     if(!isset($routes[$path]))deny(404);
     if(!in_array($method,$routes[$path],true)){header('Allow: '.implode(', ',$routes[$path]));deny(405);}
@@ -140,21 +140,31 @@ try {
         $html.='</ul><h2>開発通知の記録（外部未送信）</h2><ul>';
         foreach($db->query('SELECT status,COUNT(*) AS n FROM notification_outbox GROUP BY status')->fetchAll() as $r)$html.='<li>'.esc(['pending'=>'未処理','processing'=>'処理中','sent'=>'送信済みの記録','failed'=>'失敗','simulated'=>'開発記録済み・外部未送信'][$r['status']]??'不明').'：'.(int)$r['n'].'</li>';
         $html.='</ul><h2>スタッフ変更の監査（最新100件）</h2><ul>';
-        foreach($db->query('SELECT actor_id,target_id,old_role,new_role,new_active FROM dev_staff_audit ORDER BY id DESC LIMIT 100')->fetchAll() as $event) {
+        foreach($db->query('SELECT operation,actor_id,target_id,old_role,new_role,new_active FROM dev_staff_audit ORDER BY id DESC LIMIT 100')->fetchAll() as $event) {
             $labels=['owner'=>'代表者','admin'=>'管理者','staff'=>'スタッフ'];
-            $html.='<li>操作ID '.(int)$event['actor_id'].' → 対象ID '.(int)$event['target_id'].'：'.esc($labels[$event['old_role']]??'不明').' → '.esc($labels[$event['new_role']]??'不明').'、'.((int)$event['new_active']===1?'有効':'無効').'</li>';
+            $html.='<li>'.esc(['issue'=>'新規発行','recover'=>'認証情報再発行','change'=>'権限・状態変更'][$event['operation']]).' 操作ID '.(int)$event['actor_id'].' → 対象ID '.(int)$event['target_id'].'：'.esc($labels[$event['old_role']]??'不明').' → '.esc($labels[$event['new_role']]??'不明').'、'.((int)$event['new_active']===1?'有効':'無効').'</li>';
         }
         $html.='</ul>';
         if($s['role']==='owner')$html.='<form method="post" action="/staff/notifications">'.hiddenCsrf().'<button type="submit">通知1件をローカルに記録する（外部未送信）</button></form>';
         page('監査・通知状況',$html.'</section>');
     }
     if($path==='/staff/notifications'){permitted($db,$s,'system_config');(new DevNotificationWorker($db))->once();header('Location: /staff/audit',true,303);exit;}
+    if ($path === '/staff/credentials') {
+        require __DIR__.'/credentials.php';
+        credentialAction($db, $s);
+    }
     if($path==='/staff/accounts') {
         permitted($db,$s,'staff_manage');$html=$navigation.'<section class="panel"><h2>架空スタッフの管理</h2><p>自己無効化・自己権限変更は拒否します。新規発行・MFA登録/復旧の本番運用は代表審査事項です。</p>';
+        $ticket = $_SESSION['credential_ticket'] = bin2hex(random_bytes(24));
+        $start = '<form method="post" action="/staff/credentials">'.hiddenCsrf().'<input type="hidden" name="ticket" value="'.$ticket.'">';
+        $html .= $start.'<input type="hidden" name="action" value="issue"><label>新規アカウントの権限<select name="role"><option value="staff">スタッフ</option><option value="admin">管理者</option></select></label><button type="submit">架空アカウントを発行する</button></form>';
         foreach($db->query('SELECT id,staff_login,staff_role,is_active FROM inquiry_staff ORDER BY id')->fetchAll() as $a) {
             $html.='<form method="post" action="/staff/account">'.hiddenCsrf().'<input type="hidden" name="staff_id" value="'.(int)$a['id'].'"><h3>'.esc($a['staff_login']).'</h3><label for="role-'.(int)$a['id'].'">権限</label><select id="role-'.(int)$a['id'].'" name="role">';
             foreach(['owner'=>'代表者','admin'=>'管理者','staff'=>'スタッフ'] as $role=>$label)$html.='<option value="'.$role.'"'.($a['staff_role']===$role?' selected':'').'>'.$label.'</option>';
             $html.='</select><label for="active-'.(int)$a['id'].'">有効状態</label><select id="active-'.(int)$a['id'].'" name="active"><option value="1"'.((int)$a['is_active']===1?' selected':'').'>有効</option><option value="0"'.((int)$a['is_active']===0?' selected':'').'>無効</option></select><button type="submit"'.((int)$a['id']===$s['staff_id']?' disabled':'').'>'.((int)$a['id']===$s['staff_id']?'本人の変更はできません':'変更を保存する').'</button></form>';
+            if ($a['staff_role'] !== 'owner' && $a['is_active']) {
+                $html .= $start.'<input type="hidden" name="action" value="recover"><input type="hidden" name="staff_id" value="'.(int)$a['id'].'"><label><input type="checkbox" name="confirmed" value="yes" required> '.esc($a['staff_login']).' の旧認証情報を失効させます</label><button type="submit">認証情報を再発行する</button></form>';
+            }
         }page('スタッフ管理',$html.'</section>');
     }
     if($path==='/staff/account') {

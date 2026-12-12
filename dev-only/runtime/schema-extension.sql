@@ -21,3 +21,4 @@ CREATE TABLE dev_staff_audit (
  new_active TINYINT(1) NOT NULL,
  occurred_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+ALTER TABLE dev_staff_audit ADD operation ENUM('change','issue','recover') NOT NULL DEFAULT 'change';

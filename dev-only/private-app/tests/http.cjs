@@ -498,6 +498,54 @@ async function login(client, name) {
     "処理済み通知を再配送しない",
   );
   let ownAccounts = await owner.token("/staff/accounts");
+  const endpoint = "/staff/credentials";
+  async function start(fields) {
+    const { r, csrf } = await owner.token("/staff/accounts");
+    const ticket = r.body.match(/name="ticket" value="([a-f0-9]+)"/)[1];
+    return owner.req(endpoint, "POST", { csrf, ticket, ...fields });
+  }
+  const issue = { action: "issue", role: "staff" };
+  const recover = (staff_id) => ({ action: "recover", confirmed: "yes", staff_id });
+  check((await admin.req(endpoint, "POST", { ...issue, csrf: adminToken.csrf })).code === 403,
+    "管理者による発行を拒否");
+  check((await start({...issue, role:"owner"})).code === 400, "代表者の発行を拒否");
+  check((await start(recover(fixture.owner.id))).code === 403, "代表者の復旧を拒否");
+  function readIssued(result) {
+    assert.equal(result.code, 200);
+    const field = name => result.body.match(new RegExp('id="issued-' + name + '">([^<]+)'))[1];
+    return { login: field("login"), password: field("password"), id: field("id") };
+  }
+  fixture.created = readIssued(await start(issue));
+  const created = await login(new Client(), "created");
+  check((await created.req("/staff")).code === 200, "新規職員のログイン");
+  const replacement = readIssued(await start(recover(fixture.created.id)));
+  check((await created.req("/staff")).code === 401, "再発行で既存セッションを失効");
+  check((await password(new Client(), "created")).code === 401, "再発行前のパスワードを拒否");
+  fixture.created = replacement;
+  await login(new Client(), "created");
+  async function enroll(action, invalid = false) {
+    const result = await start(action);
+    assert.equal(result.code, 200);
+    const secret = result.body.match(/id="setup-key">([A-Z2-7]+)/)[1];
+    const nonce = result.body.match(/name="nonce" value="([a-f0-9]+)"/)[1];
+    const args = { csrf: ownAccounts.csrf, action: "confirm", nonce, code: invalid ? "bad" : totp(secret) };
+    const saved = await owner.req(endpoint, "POST", args);
+    check((await owner.req(endpoint, "POST", args)).code === 409, "MFA登録の再送拒否");
+    if (invalid) return check(saved.code === 400, "無効な登録コードを拒否");
+    return { ...readIssued(saved), secret };
+  }
+  const createAdmin = {...issue, role:"admin"};
+  await enroll(createAdmin, true);
+  fixture.newAdmin = await enroll(createAdmin);
+  const pendingClient = new Client();
+  await password(pendingClient, "newAdmin");
+  check((await pendingClient.req("/staff")).code === 401, "追加認証前の新管理者を拒否");
+  const rotated = await enroll(recover(fixture.newAdmin.id));
+  check(rotated.secret !== fixture.newAdmin.secret && rotated.login === fixture.newAdmin.login,
+    "管理者復旧で鍵を交換しIDを保持");
+  const audit = await owner.req("/staff/audit");
+  check(audit.body.includes("認証情報再発行") && !audit.body.includes(rotated.password) &&
+    !audit.body.includes(rotated.secret), "監査画面には復旧の記録だけを表示");
   check(
     (
       await owner.req("/staff/account", "POST", {
