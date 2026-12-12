@@ -306,7 +306,12 @@ fs.mkdirSync(artifacts, { recursive: true });
       "true",
     );
     await sample();
-    await page.locator("#cp-client").selectOption("corporate");
+    const organization = page.locator("#cp-organization");
+    assert.equal(await organization.evaluate(el => el.required), false);
+    for (const type of ["group", "corporate"]) {
+      await page.locator("#cp-client").selectOption(type);
+      assert.equal(await organization.evaluate(el => el.required), true);
+    }
     await check.click();
     assert.equal(
       await page.locator("#cp-organization").getAttribute("aria-invalid"),

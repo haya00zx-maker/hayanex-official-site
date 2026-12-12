@@ -17,6 +17,15 @@
   const required = ["type", "client", "name", "email", "service", "message"];
   const $ = (id) => document.getElementById(id);
   const review = $("cp-review-panel");
+  function syncOrganization() {
+    const needed = ["corporate", "group"].includes($("cp-client").value);
+    $("cp-organization").required = needed;
+    document.querySelector('label[for="cp-organization"]').textContent =
+      needed ? "会社名・団体名（必須）" : "会社名・団体名（任意）";
+  }
+  $("cp-client").addEventListener("change", syncOrganization);
+  form.addEventListener("reset", () => queueMicrotask(syncOrganization));
+  syncOrganization();
   function clearErrors() {
     $("cp-error").textContent = "";
     keys.concat(["consent", "demo"]).forEach((k) => {
