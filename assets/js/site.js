@@ -40,6 +40,11 @@
   document.addEventListener("click", (event) => {
     if (mobile.matches && !event.target.closest(".site-header")) setOpen(false);
   });
+  document.addEventListener("focusin", (event) => {
+    if (mobile.matches && nav.classList.contains("is-open") && !event.target.closest(".site-header")) {
+      setOpen(false);
+    }
+  });
   mobile.addEventListener("change", () => setOpen(false));
   setOpen(false);
   document.documentElement.classList.add("js");

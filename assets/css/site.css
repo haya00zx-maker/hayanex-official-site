@@ -867,3 +867,19 @@ summary:focus-visible,
     padding: 1rem;
   }
 }
+
+.primary-nav a[aria-current="page"] {
+  text-decoration: underline;
+  text-underline-offset: 0.4em;
+  text-decoration-thickness: 2px;
+}
+@media (max-width: 760px) {
+  .primary-nav a:focus-visible {
+    outline-offset: -3px;
+  }
+  .form-field input:not([type="checkbox"]),
+  .form-field select,
+  .form-field textarea {
+    font-size: max(16px, 1rem);
+  }
+}
