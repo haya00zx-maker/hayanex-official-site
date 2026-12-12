@@ -28,8 +28,17 @@ def reset(name,extension=False):
  if extension:
   grants={'inquiry_sequences':'SELECT,INSERT,UPDATE','inquiries':'SELECT,INSERT,UPDATE','inquiry_requests':'SELECT,INSERT','notification_outbox':'SELECT,INSERT,UPDATE','inquiry_rate_limits':'SELECT,INSERT,UPDATE,DELETE','inquiry_staff':'SELECT,INSERT,UPDATE','inquiry_staff_mfa':'SELECT,INSERT,UPDATE','inquiry_assignments':'SELECT,INSERT,UPDATE','inquiry_audit_events':'SELECT,INSERT','staff_login_windows':'SELECT,INSERT,UPDATE,DELETE','dev_notification_deliveries':'SELECT,INSERT','dev_staff_audit':'SELECT,INSERT'}
   sql(f"REVOKE ALL PRIVILEGES ON `{name}`.* FROM 'hayanex_test01'@'%';"+''.join(f"GRANT {rights} ON `{name}`.`{table}` TO 'hayanex_test01'@'%';" for table,rights in grants.items()))
+def wait_for_php_removal():
+ # Docker --rm can finish just after stop returns. Never compete with an active server.
+ for _ in range(100):
+  state=subprocess.run(DK+['inspect',PHP],env=ENV,capture_output=True,text=True)
+  if state.returncode!=0:return
+  info=json.loads(state.stdout)[0]
+  if info['State']['Running']:raise RuntimeError('Private PHP server is already running')
+  time.sleep(.1)
+ else:raise RuntimeError('Stopped PHP container has not been removed')
 def prepare():
- if subprocess.run(DK+['inspect',PHP],env=ENV,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0:raise RuntimeError('Stop the owned PHP container before prepare')
+ wait_for_php_removal()
  RUN.mkdir(mode=0o700,parents=True,exist_ok=True)
  if not (RUN/'db.env').exists():
   root=secrets.token_hex(24);password=secrets.token_hex(24)
@@ -40,15 +49,17 @@ def prepare():
  if exists:
   info=json.loads(docker(['inspect',DB],capture_output=True,text=True).stdout)[0]
   if not any(m.get('Destination')=='/run/mysqld' and m.get('Source')==str(RUN/'mysql') for m in info.get('Mounts',[])):raise RuntimeError('Container is not owned by this runtime')
+  if not info['State']['Running']:
+   docker(['start',DB],stdout=subprocess.DEVNULL)
  if not exists:
   (RUN/'mysql').mkdir(mode=0o755,exist_ok=True)
   docker(['run','-d','--name',DB,'--env-file',str(RUN/'db.env'),'-p','127.0.0.1:18880:8080','--mount',f'type=bind,src={RUN / "mysql"},dst=/run/mysqld','mariadb@sha256:d1891ede5a559f1086f55053bb8cc1569b0298338c4d72d71725a7f74f6ba620','--socket=/run/mysqld/mysql.sock'],stdout=subprocess.DEVNULL)
-  # Only the socket directory is shared with MariaDB; private keys stay outside it.
-  for _ in range(100):
-   time.sleep(.2)
-   try:sql('SELECT 1;');break
-   except RuntimeError:pass
-  else:raise RuntimeError('Local DB did not become ready')
+ # Only the socket directory is shared with MariaDB; private keys stay outside it.
+ for _ in range(100):
+  time.sleep(.2)
+  try:sql('SELECT 1;');break
+  except RuntimeError:pass
+ else:raise RuntimeError('Local DB did not become ready')
  docker(['exec','-u','0',DB,'chmod','755','/run/mysqld'],stdout=subprocess.DEVNULL)
  gateway=secrets.token_hex(32)
  network=json.loads(docker(['inspect',DB],capture_output=True,text=True).stdout)[0]['NetworkSettings']
@@ -68,28 +79,24 @@ def tests():
  for file in ['isolated_db_smoke_test.php','isolated_db_rollback_test.php','isolated_db_parallel_test.php','isolated_staff_credentials_test.php','isolated_staff_db_test.php','isolated_staff_mfa_db_test.php']:
   php('dev-only/inquiry/tests/'+file)
 def serve():
- # Docker --rm can finish just after stop returns. Never compete with an active server.
- for _ in range(100):
-  state=subprocess.run(DK+['inspect',PHP],env=ENV,capture_output=True,text=True)
-  if state.returncode!=0:break
-  info=json.loads(state.stdout)[0]
-  if info['State']['Running']:raise RuntimeError('Private PHP server is already running')
-  time.sleep(.1)
- else:raise RuntimeError('Stopped PHP container has not been removed')
+ wait_for_php_removal()
  docker(['run','--rm','--name',PHP,'--user','1000:1000','--read-only','--tmpfs','/tmp:uid=1000,gid=1000,mode=700','--network','container:'+DB,'--env-file',str(RUN/'app.env'),'-e','PHP_CLI_SERVER_WORKERS=4','--mount',f'type=bind,src={ROOT},dst=/source,readonly','--mount',f'type=bind,src={RUN},dst=/runtime,readonly','--mount',f'type=bind,src={RUN / "sessions"},dst=/runtime/sessions',IMAGE,'php','-d','pdo_mysql.default_socket=/runtime/mysql/mysql.sock','-d','display_errors=0','-S','0.0.0.0:8080','-t','dev-only/private-app/public','dev-only/private-app/router.php'])
 def backup_check():
  tables=sql('SHOW TABLES FROM hayanex_http_test;').splitlines()[1:]
  if len(tables)!=12 or any(not name.replace('_','').isalnum() for name in tables):raise RuntimeError('Unexpected disposable schema')
  snapshot={name:sql(f'CHECKSUM TABLE hayanex_http_test.`{name}`;').splitlines()[-1].split()[-1] for name in tables}
  directory=RUN/'backups';directory.mkdir(mode=0o700,exist_ok=True)
- fd=os.open(directory/'synthetic.sql',os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600)
+ if not all(value.isdigit() for value in snapshot.values()):raise RuntimeError('Missing source checksum')
+ candidate=directory/('candidate-'+secrets.token_hex(12)+'.sql')
+ fd=os.open(candidate,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
  with os.fdopen(fd,'w') as target:
   docker(['exec','--env-file',str(RUN/'db-admin.env'),DB,'mariadb-dump','--socket=/run/mysqld/mysql.sock','-uroot','--single-transaction','--skip-lock-tables','--no-tablespaces','hayanex_http_test'],stdout=target)
  reset('hayanex_restore_test')
- sql('USE hayanex_restore_test;\n'+(directory/'synthetic.sql').read_text())
+ sql('USE hayanex_restore_test;\n'+candidate.read_text())
  for name,checksum in snapshot.items():
   restored=sql(f'CHECKSUM TABLE hayanex_restore_test.`{name}`;').splitlines()[-1].split()[-1]
   if restored!=checksum:raise RuntimeError('Restored disposable checksum mismatch')
+ os.replace(candidate,directory/'synthetic.sql')
  print('PASS: isolated backup/restore, 12 table checksums match; no production data or key backup')
 def main():
  p=argparse.ArgumentParser();p.add_argument('action',choices=['build','prepare','test-db','serve','reset-http','backup-check','lock-db','unlock-db']);a=p.parse_args()
