@@ -24,6 +24,7 @@ switch($args['op']??''){
   session_write_close();break;
  case 'change-password':$q=$db->prepare('UPDATE inquiry_staff SET password_hash=? WHERE id=?');$q->execute([StaffAuth::hashPassword(bin2hex(random_bytes(24))),$fixtures['staff-a']['id']]);break;
  case 'worker':$result=['processed'=>(new DevNotificationWorker($db))->once((bool)($args['fail']??false))];break;
+ case 'messages':$result=$db->query('SELECT payload FROM dev_notification_deliveries ORDER BY outbox_id')->fetchAll(PDO::FETCH_COLUMN);break;
  case 'queue':$result=$db->query('SELECT id,status,attempts FROM notification_outbox ORDER BY id')->fetchAll();break;
  default:exit(2);
 }

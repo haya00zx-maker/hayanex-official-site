@@ -497,6 +497,15 @@ async function login(client, name) {
     control({ op: "worker" }).processed === false,
     "処理済み通知を再配送しない",
   );
+  const letters = control({ op: "messages" }).map(raw => JSON.parse(raw));
+  for (const [type, address] of [["customer_confirmation", payload.email], ["staff_alert", "staff@example.invalid"]]) {
+    const letter = letters.find(x => x.type === type);
+    const [headers, encoded] = letter.message.split("\r\n\r\n");
+    const body = Buffer.from(encoded, "base64").toString("utf8");
+    check(headers.split("\r\n").includes("To: " + address) && body.includes(receipt) &&
+      !body.includes(payload.message) && !body.includes(payload.person_name) &&
+      body.includes(type === "staff_alert" ? "職員画面" : "検証用"), "外部未送信の通知文面・宛先・情報最小化 " + type);
+  }
   let ownAccounts = await owner.token("/staff/accounts");
   const endpoint = "/staff/credentials";
   async function start(fields) {
