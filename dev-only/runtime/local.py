@@ -73,6 +73,7 @@ def prepare():
  reset('hayanex_http_test',True);php('dev-only/runtime/seed-http.php')
  print('READY: disposable runtime; private values remain outside checkout')
 def tests():
+ php('dev-only/inquiry/tests/connection_test.php')
  php('dev-only/inquiry/tests/run_offline_tests.php')
  php('dev-only/inquiry/tests/local_components_test.php')
  reset('hayanex_test')
