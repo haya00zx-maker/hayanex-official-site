@@ -1,5 +1,7 @@
 # ハヤネクエンタープライズパートナーズ公式サイト
 
+[最新の技術審査・公開手順](docs/RELEASE-REVIEW-2026-12-12.md) ／ [試験結果](docs/TEST-RESULTS.md)
+
 HAYANEX ENTERPRISE PARTNERS の静的サイトです。HTML・CSS・JavaScriptのみで構成し、アプリの依存パッケージ、ビルド、API、データベースは使用しません。
 
 ## 2026年11月9日：非公開の受付・スタッフ統合
