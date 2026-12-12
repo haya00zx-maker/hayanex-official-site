@@ -40,4 +40,5 @@ for (const asset of [
 }
 execFileSync(process.execPath, [path.join(__dirname, "check-release-scope.js"), output],
   { stdio: ["ignore", 2, 2] });
+fs.writeFileSync(output + ".sha256", require("./verify-review.cjs")(output), { flag: "wx", mode: 0o600 });
 console.log(output);
