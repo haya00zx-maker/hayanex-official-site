@@ -1,0 +1,7 @@
+private/config*.json
+private/sessions/
+*.key
+*.pem
+*.vault
+*.env
+!private/config.example.json

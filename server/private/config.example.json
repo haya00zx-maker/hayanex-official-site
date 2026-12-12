@@ -1,0 +1,13 @@
+{
+  "enabled": false,
+  "origin": "",
+  "intake": false,
+  "policy_version": "",
+  "policy_sha256": "",
+  "database": {"schema":"","user":"","password":"","socket":""},
+  "mfa_key": "",
+  "hmac_key": "",
+  "retention_days": null,
+  "delivery_enabled": false,
+  "smtp": {"host":"","port":465,"user":"","password":"","from":"","staff":""}
+}
