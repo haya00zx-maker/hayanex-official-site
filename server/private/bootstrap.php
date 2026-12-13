@@ -17,10 +17,24 @@ spl_autoload_register(static function(string $name): void {
     if (preg_match('/^[A-Za-z0-9]+$/D',$name) && is_file(__DIR__."/lib/$name.php"))
         require_once __DIR__."/lib/$name.php";
 });
+// Compare canonical paths, including the directory boundary (site vs site-old).
+function requireOutsideRoot(string $root, string $path): void {
+    $public = $root === '' ? false : realpath($root);
+    $target = $path === '' ? false : realpath($path);
+    if (!$public || !is_dir($public) || !$target ||
+        str_starts_with($target.'/', rtrim($public, '/').'/')) {
+        throw new RuntimeException('Unsafe or unresolved deployment path');
+    }
+}
 function settings(): array {
     static $config;
     if (isset($config)) return $config;
     $path=(getenv('HAYANEX_CONFIG',true) ?: __DIR__.'/config.json');
+    if (PHP_SAPI !== 'cli') {
+        $root = $_SERVER['DOCUMENT_ROOT'] ?? '';
+        requireOutsideRoot($root, __DIR__);
+        requireOutsideRoot($root, $path);
+    }
     if (!is_file($path) || is_link($path) || (fileperms($path)&0077)) throw new RuntimeException();
     $data=json_decode(file_get_contents($path),true,32,JSON_THROW_ON_ERROR);
     if (($data['enabled']??null)!==true || !preg_match('~^https://[a-zA-Z0-9.-]+(:[0-9]+)?$~D',$data['origin']??'')) throw new RuntimeException();

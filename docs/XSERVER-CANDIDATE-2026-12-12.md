@@ -43,3 +43,24 @@
 既存の開発用Dockerイメージ・所有DB・ローカル証明書を dev-only/runtime/README.md の手順で用意する。旧PHPサーバーは同時起動しない。検証専用DBを起動し、ループバックTLSゲートと `python3 -B dev-only/release-tests/start.py` を別プロセスで起動する。既存の稼働中検証コンテナで再試験する場合のみ fresh.py を使う。検証ごとに新しい使い捨てDBとユーザーを生成する。隔離環境の終了時に検証領域全体を廃棄する。これらのスクリプトは本番で実行しない。
 
 リポジトリ直下で guards.py、suite.py、restore.py の順に python3 -B で実行。続いて `docker exec hayanex-release-test php dev-only/release-tests/audit.php` と `node dev-only/release-tests/browser.cjs` を実行する。ブラウザ試験はChromium、既存のPlaywrightとaxe-coreを使用。試験用HTTPSアダプターは本番配布しない。試験では専用の架空設定・無効宛先とループバックのSMTPのみを使用する。
+
+## 2026-12-13 追補　配置先の確認
+
+コード 3e14554 の ZIP は旧候補。今回の変更を含む候補は再生成が必要。クラウドから公式サイトと管理画面のログインページの HTTPS 応答を確認した。ログイン後の契約状態、Web PHP、SSH/SFTP、初期ドメインは未確認。
+
+展開済み候補の公開領域と非公開領域を、隔離環境で次のように検査する。リポジトリ直下から実行する。既存の開発用 PHP イメージを使用し、ネットワークを切断する。
+
+```sh
+set -eu
+out=$(python3 -B server/build.py)
+(cd "$out" && sha256sum -c archive.sha256 &&
+ python3 -m zipfile -e xserver-review.zip release &&
+ cd release && sha256sum -c ../files.sha256)
+docker run --rm --pull=never --network none --read-only --tmpfs /tmp \
+  -v "$PWD:/source:ro" -v "$out/release:/release:ro" \
+  hayanex-private-php:20261109 sh dev-only/release-tests/check-layout.sh
+```
+
+実機での検査ツール使用は別途承認後に限る。preflight.php は開発専用で ZIP に含めない。非公開の場所から PHP 8.3 CLI で実行し、引数に展開先、ステージングの実際の DocumentRoot、同じアカウントで公開している他の全 DocumentRoot を順に与える。終了値 0 が指定範囲の合格、1 が不適合、2 が引数不足。DB や秘密設定の読み込み、書き込みは行わない。パスを解決できない場合も不合格。
+
+Web 側もリクエスト時に private・設定・セッションの実パスを現在の DocumentRoot と比較し、危険な場合は処理を停止する。静的配信や別ドメインの別名設定・公開ディレクトリ内のリンクを防ぐ仕組みではない。管理画面で全ドメインの公開先とリンク、Web PHP の拡張機能を別途確認する。公開ルートから秘密領域へ到達できる場合は配置しない。

@@ -35,8 +35,9 @@ if (($_SERVER['HTTPS']??'')!=='on' || 'https://'.($_SERVER['HTTP_HOST']??'')!==$
 $method=$_SERVER['REQUEST_METHOD'];
 if (!in_array($method,['GET','POST'],true)) reject(405);
 $sessions=$config['sessions']??__DIR__.'/sessions';
-if (!is_dir($sessions) || (fileperms($sessions)&0077)) throw new RuntimeException();
-session_save_path($sessions);
+requireOutsideRoot($_SERVER['DOCUMENT_ROOT'] ?? '', $sessions);
+if (!is_dir($sessions) || !is_writable($sessions) || (fileperms($sessions)&0777) !== 0700 ||
+    session_save_path($sessions) === false) throw new RuntimeException();
 StaffSessionStorage::start(true);
 $_SESSION['csrf']??=randomToken();
 if ($method==='POST') {

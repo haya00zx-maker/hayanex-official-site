@@ -1,5 +1,5 @@
 """Ephemeral release-code testing against a new schema on the owned test container."""
-import base64, json, os, secrets, subprocess, sys
+import base64, json, os, secrets, subprocess, sys, time
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'runtime'))
 import local
@@ -9,6 +9,15 @@ info=json.loads(local.docker(['inspect',local.DB],capture_output=True,text=True)
 if not any(m['Source']==str(run/'mysql') and m['Destination']=='/run/mysqld' for m in info['Mounts']):
     raise RuntimeError('Unexpected database container')
 if not info['State']['Running']: raise RuntimeError('Start owned disposable DB first')
+# Docker reports Running before MariaDB accepts socket connections.
+for attempt in range(60):
+    try:
+        local.sql('SELECT 1;')
+        break
+    except RuntimeError:
+        if attempt == 59:
+            raise RuntimeError('Disposable MariaDB not ready') from None
+        time.sleep(.25)
 from stage import stage, create_schema
 policy_hash=stage()
 name,password=create_schema()
