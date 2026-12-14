@@ -29,6 +29,12 @@ checkResult('private sibling', is_dir($private) && !is_link($private) && !is_lin
 foreach (array_slice($argv, 2) as $index => $root) {
     $base = realpath($root);
     $hidden = realpath($private);
+    // An alternate host must not serve the protected site or a subtree.
+    if ($index > 0) {
+        checkResult('isolated staging root #'.($index+1), $base && $publicReal
+            && !str_starts_with($publicReal.'/', rtrim($base,'/').'/')
+            && !str_starts_with($base.'/', rtrim($publicReal,'/').'/'));
+    }
     checkResult('private outside public root #'.($index+1), $root !== '' && $base && is_dir($base)
         && $hidden && !str_starts_with($hidden.'/', rtrim($base,'/').'/')
         && !str_starts_with($base.'/', $hidden.'/'));

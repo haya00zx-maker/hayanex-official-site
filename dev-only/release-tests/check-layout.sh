@@ -10,6 +10,11 @@ reject() {
     test "$status" = 1
     echo "PASS rejected root(s): $*"
 }
+php "$testfile" /release /release/public_html /source >/dev/null
+echo "PASS unrelated public root"
+reject /release/public_html /release/public_html
+reject /release/public_html /release/public_html/assets
+reject /release/public_html /release/public_html/assets/..
 reject /release
 reject /release/public_html /
 reject /release/public_html /release/private
